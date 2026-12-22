@@ -55,17 +55,8 @@ RULES = [
 ]
 
 
-def check_skill(skill_name: str, base_dir: str = "skills") -> dict:
-    skill_file = Path(base_dir) / skill_name / "SKILL.md"
-
-    if not skill_file.exists():
-        return {
-            "skill": skill_name,
-            "status": "ERROR",
-            "message": f"SKILL.md not found for skill '{skill_name}'",
-        }
-
-    lines = skill_file.read_text(encoding="utf-8").splitlines()
+def scan_text(skill_name: str, text: str) -> dict:
+    lines = text.splitlines()
     problems = []
     score = 100
 
@@ -97,6 +88,19 @@ def check_skill(skill_name: str, base_dir: str = "skills") -> dict:
         "problems": [],
         "message": "Skill passed the security check.",
     }
+
+
+def check_skill(skill_name: str, base_dir: str = "skills") -> dict:
+    skill_file = Path(base_dir) / skill_name / "SKILL.md"
+
+    if not skill_file.exists():
+        return {
+            "skill": skill_name,
+            "status": "ERROR",
+            "message": f"SKILL.md not found for skill '{skill_name}'",
+        }
+
+    return scan_text(skill_name, skill_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
