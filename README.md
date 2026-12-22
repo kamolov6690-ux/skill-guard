@@ -40,3 +40,8 @@ python -m uvicorn main:app --reload
 
 ###3. Run the API server
 python test_scanner.py
+
+
+---
+🛡️badge:
+![SkillGuard Badge](https://skill-guard-production.up.railway.app/badge/good-skill)
