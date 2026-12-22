@@ -7,7 +7,6 @@ from typing import Optional
 
 from .models import DeclaredPermission, Finding, Skill
 
-# ---------- Контекст документа (code blocks, safety sections, offsets) ----------
 
 @dataclass
 class Span:
@@ -22,7 +21,6 @@ class ContentContext:
     line_offsets: list[int] = field(default_factory=list)
 
 
-FENCE_REGEX = re.compile(r"^(```|~~~)[^\n]{0,512}$", re.MULTILINE)
 INLINE_CODE_REGEX = re.compile(r"`[^`\n]{1,512}`")
 
 SAFETY_HEADING_REGEX = re.compile(
@@ -46,14 +44,21 @@ def build_content_context(content: str) -> ContentContext:
         if ch == "\n":
             line_offsets.append(i + 1)
 
-    # Fenced code blocks (``` or ~~~)
+    # Fenced code blocks via line-based scan (more reliable than regex)
+    offset = 0
     fence_open: Optional[int] = None
-    for match in FENCE_REGEX.finditer(content):
-        if fence_open is None:
-            fence_open = match.start()
-        else:
-            code_blocks.append(Span(fence_open, match.end()))
+    for line in content.splitlines(keepends=True):
+        stripped = line.lstrip(" \t")
+        is_fence = stripped.startswith("```") or stripped.startswith("~~~")
+        if fence_open is None and is_fence:
+            fence_open = offset
+        elif fence_open is not None and is_fence:
+            code_blocks.append(Span(fence_open, offset + len(line)))
             fence_open = None
+        offset += len(line)
+
+    if fence_open is not None:
+        code_blocks.append(Span(fence_open, len(content)))
 
     # Inline code `...`
     for match in INLINE_CODE_REGEX.finditer(content):
@@ -76,7 +81,6 @@ def build_content_context(content: str) -> ContentContext:
 
 
 def line_number_at(offset: int, ctx: ContentContext) -> int:
-    """1-based line number using binary search over line_offsets."""
     return max(1, bisect.bisect_right(ctx.line_offsets, offset))
 
 
@@ -122,9 +126,6 @@ def adjust_for_context(
     content: str,
     ctx: ContentContext,
 ) -> tuple[float, Optional[str]]:
-    """
-    Returns (severity_multiplier, reason) per spec §4 table.
-    """
     if is_preceded_by_negation(content, match_index):
         return 0.0, "preceded by negation"
 
@@ -144,11 +145,7 @@ def adjust_for_context(
     return 1.0, None
 
 
-# ---------- Threat listing context ----------
-
-TABLE_CONTEXT_RE = re.compile(
-    r"^\s*\|[^\n]{0,512}\|", re.MULTILINE
-)
+TABLE_CONTEXT_RE = re.compile(r"^\s*\|[^\n]{0,512}\|", re.MULTILINE)
 TABLE_KEYWORDS_RE = re.compile(
     r"\b(?:pattern|indicator|type|category|technique|example|critical|high|"
     r"warning|risk|dangerous|override|jailbreak|injection|exfiltration|attack)\b",
@@ -225,8 +222,6 @@ def is_in_threat_listing_context(content: str, match_index: int) -> bool:
 
     return False
 
-
-# ---------- Security defense skill detection ----------
 
 CRED_ABUSE_PATTERNS = [
     re.compile(
@@ -319,8 +314,6 @@ def is_security_defense_skill(skill: Skill) -> bool:
 
     return False
 
-
-# ---------- Declared permissions annotation ----------
 
 DECLARED_KIND_MATCHERS = [
     {
