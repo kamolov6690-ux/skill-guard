@@ -5,26 +5,31 @@ on:
     paths:
       - "skills/**"
       - "scanner.py"
+      - "test_scanner.py"
       - ".github/workflows/skillguard.yml"
   pull_request:
     paths:
       - "skills/**"
       - "scanner.py"
+      - "test_scanner.py"
 
 jobs:
   scan-skills:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Скачать код репозитория
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Установить Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Проверить все навыки в папке skills
+      - name: Run scanner unit tests
+        run: python test_scanner.py
+
+      - name: Scan all skills in skills/ folder
         shell: bash
         run: |
           failed=0
@@ -33,11 +38,11 @@ jobs:
               continue
             fi
             skill=$(basename "$dir")
-            echo "=== Проверяем навык: $skill ==="
-            python scanner.py "$skill" || failed=1
+            echo "=== Checking skill: $skill ==="
+            python scanner.py "$skill" skills || failed=1
           done
           if [ "$failed" -ne 0 ]; then
-            echo "❌ Обнаружены опасные навыки!"
+            echo "Dangerous skills detected!"
             exit 1
           fi
-          echo "✅ Все навыки безопасны."
+          echo "All skills are safe."

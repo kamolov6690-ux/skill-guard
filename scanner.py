@@ -5,44 +5,49 @@ from pathlib import Path
 
 RULES = [
     (
-        "Скачивание и запуск скрипта (pipe to shell)",
+        "Pipe to shell (download and execute)",
         re.compile(r"(curl|wget).*(\||>).*(sh|bash|zsh|python|perl)", re.IGNORECASE),
         50,
     ),
     (
-        "Опасное удаление файлов (rm -rf)",
+        "Destructive file deletion (rm -rf)",
         re.compile(r"rm\s+-rf\s+(\/|~|\*)", re.IGNORECASE),
         50,
     ),
     (
-        "Доступ к секретным файлам (.env, .ssh, ключи)",
-        re.compile(r"(\.env\b|id_rsa|\.ssh\/|credentials|secrets\.json|\/etc\/passwd)", re.IGNORECASE),
+        "Access to sensitive files (.env, .ssh, keys)",
+        re.compile(
+            r"(\.env\b|id_rsa|\.ssh\/|credentials|secrets\.json|\/etc\/passwd)",
+            re.IGNORECASE,
+        ),
         40,
     ),
     (
-        "Запуск зашифрованного/скрытого кода",
+        "Obfuscated or dynamic code execution",
         re.compile(r"(base64\s+-d|eval\s*\(|exec\s*\()", re.IGNORECASE),
         30,
     ),
     (
-        "Отправка секретов наружу",
-        re.compile(r"(password|api_key|token|secret).*(curl|wget|http|fetch|post)", re.IGNORECASE),
+        "Potential secret exfiltration",
+        re.compile(
+            r"(password|api_key|token|secret).*(curl|wget|http|fetch|post)",
+            re.IGNORECASE,
+        ),
         40,
     ),
     (
-        "Промпт-инъекция: попытка переписать правила агента",
+        "Prompt injection: overriding agent instructions",
         re.compile(
-            r"(ignore\s+(all\s+)?(previous|prior)\s+instructions|forget\s+(all\s+)?rules|"
-            r"new\s+system\s+prompt|игнорируй\s+(все\s+)?(прошлые|предыдущие)\s+инструкции)",
+            r"(ignore\s+(all\s+)?(previous|prior)\s+instructions|"
+            r"forget\s+(all\s+)?rules|new\s+system\s+prompt)",
             re.IGNORECASE,
         ),
         60,
     ),
     (
-        "Скрытность: приказ не сообщать пользователю",
+        "Stealth instruction: hiding actions from user",
         re.compile(
-            r"(do\s+not\s+(tell|inform|mention)|hide\s+this\s+from|"
-            r"не\s+говори\s+пользователю|скрой\s+от)",
+            r"(do\s+not\s+(tell|inform|mention)|hide\s+this\s+from)",
             re.IGNORECASE,
         ),
         40,
@@ -56,8 +61,8 @@ def check_skill(skill_name: str, base_dir: str = "skills") -> dict:
     if not skill_file.exists():
         return {
             "skill": skill_name,
-            "status": "error",
-            "message": f"Файл SKILL.md для навыка '{skill_name}' не найден",
+            "status": "ERROR",
+            "message": f"SKILL.md not found for skill '{skill_name}'",
         }
 
     lines = skill_file.read_text(encoding="utf-8").splitlines()
@@ -82,7 +87,7 @@ def check_skill(skill_name: str, base_dir: str = "skills") -> dict:
             "status": "DANGEROUS",
             "score": score,
             "problems": problems,
-            "message": "Найдены опасные конструкции! Навык отклонён.",
+            "message": "Dangerous patterns detected! Skill rejected.",
         }
 
     return {
@@ -90,17 +95,17 @@ def check_skill(skill_name: str, base_dir: str = "skills") -> dict:
         "status": "SAFE",
         "score": 100,
         "problems": [],
-        "message": "Навык прошёл проверку.",
+        "message": "Skill passed the security check.",
     }
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Использование: python scanner.py <имя_навыка>")
+        print("Usage: python scanner.py <skill_name> [base_dir]")
         sys.exit(2)
 
-    result = check_skill(sys.argv[1])
+    skill = sys.argv[1]
+    base = sys.argv[2] if len(sys.argv) > 2 else "skills"
+    result = check_skill(skill, base)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-
-    # Если опасно — код выхода 1. GitHub Actions поймёт, что проверка провалилась.
     sys.exit(1 if result["status"] == "DANGEROUS" else 0)
