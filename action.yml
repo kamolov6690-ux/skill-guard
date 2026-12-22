@@ -1,0 +1,63 @@
+name: 'SkillGuard Check'
+description: 'Scan AI Agent Skills (SKILL.md) for prompt injections, pipe-to-shell and secret exfiltration'
+author: 'LetiengGroup'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  skills-dir:
+    description: 'Directory containing skill folders with SKILL.md'
+    required: false
+    default: 'skills'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Run SkillGuard scan
+      shell: bash
+      run: |
+        set +e
+        failed=0
+        echo "## 🛡️ SkillGuard Security Report" >> "$GITHUB_STEP_SUMMARY"
+        echo "" >> "$GITHUB_STEP_SUMMARY"
+        echo "| Skill | Status | Score | Issues |" >> "$GITHUB_STEP_SUMMARY"
+        echo "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+
+        for dir in "${{ inputs.skills-dir }}"/*/; do
+          if [ ! -d "$dir" ]; then
+            continue
+          fi
+          skill=$(basename "$dir")
+          out=$(python "${{ github.action_path }}/scanner.py" "$skill" "${{ inputs.skills-dir }}")
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            failed=1
+          fi
+          echo "$out"
+
+          status=$(echo "$out" | python -c "import sys,json; d=json.load(sys.stdin); print(d['status'])")
+          score=$(echo "$out" | python -c "import sys,json; d=json.load(sys.stdin); print(d['score'])")
+          issues=$(echo "$out" | python -c "import sys,json; d=json.load(sys.stdin); print(len(d.get('problems', [])))")
+
+          if [ "$status" = "SAFE" ]; then
+            badge="✅ SAFE"
+          else
+            badge="❌ DANGEROUS"
+          fi
+
+          echo "| $skill | $badge | $score | $issues |" >> "$GITHUB_STEP_SUMMARY"
+        done
+
+        if [ "$failed" -ne 0 ]; then
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "❌ **SkillGuard blocked this run: dangerous skill detected.**" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        fi
+        echo "" >> "$GITHUB_STEP_SUMMARY"
+        echo "✅ **All skills passed SkillGuard check.**" >> "$GITHUB_STEP_SUMMARY"
