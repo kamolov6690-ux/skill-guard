@@ -144,6 +144,14 @@ def scan_directory(directory: Path) -> Report:
     return build_report(categories, _metadata(skill, duration_ms))
 
 
+def _looks_like_skill_content(text: str) -> bool:
+    if "\n" in text:
+        return True
+    if text.lstrip().startswith(("---", "#")):
+        return True
+    return False
+
+
 def scan_target(target: str, deep: bool = False) -> Report:
     path = Path(target)
     if path.exists() and path.is_dir():
@@ -156,4 +164,8 @@ def scan_target(target: str, deep: bool = False) -> Report:
 
         content = fetch_skill_from_url(target)
         return scan_content(content, deep=deep)
-    return scan_content(target, deep=deep)
+    if _looks_like_skill_content(target):
+        return scan_content(target, deep=deep)
+    raise FileNotFoundError(
+        f"Target not found and not valid inline content: {target}"
+    )

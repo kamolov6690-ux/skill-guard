@@ -1,71 +1,73 @@
+from __future__ import annotations
+
 from fastapi import FastAPI, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
-from scanner import check_skill, scan_text
+
+from scanner import check_skill
+from skillguard.api import router as skillguard_router
 
 app = FastAPI(
     title="SkillGuard",
-    description="Multi-layer security scanner for AI Agent Skills (normalization + capability flow + semantic judge)",
+    description="Multi-layer security scanner and registry for AI Agent Skills (SKILL.md)",
     version="1.0.0",
 )
 
-
-class ScanRequest(BaseModel):
-    name: str = "inline-skill"
-    content: str
-    deep: bool = False
+app.include_router(skillguard_router)
 
 
 @app.get("/", response_class=HTMLResponse)
 def home():
-    return """
-    <html>
-      <head>
-        <title>SkillGuard by LetiengGroup</title>
-        <style>
-          body { font-family: sans-serif; max-width: 850px; margin: 40px auto; padding: 0 16px; }
-          textarea { width: 100%; height: 180px; font-family: monospace; padding: 8px; }
-          button { padding: 10px 18px; font-size: 16px; cursor: pointer; margin-top: 10px; }
-          pre { background: #f4f4f4; padding: 12px; border-radius: 8px; overflow-x: auto; }
-          .row { margin-top: 8px; }
-        </style>
-      </head>
-      <body>
-        <h1>🛡️ SkillGuard</h1>
-        <p>Multi-layer security scanner for AI Agent Skills (<code>SKILL.md</code>).</p>
+    return """<!doctype html>
+<html>
+<head>
+  <title>SkillGuard by LetiengGroup</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 40px auto; padding: 0 16px; }
+    textarea { width: 100%; height: 180px; font-family: monospace; padding: 8px; }
+    button { padding: 10px 18px; font-size: 16px; cursor: pointer; margin-top: 10px; }
+    pre { background: #f4f4f4; padding: 12px; border-radius: 8px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>🛡️ SkillGuard</h1>
+  <p>Multi-layer security scanner for AI Agent Skills (<code>SKILL.md</code>).</p>
 
-        <h2>Scan a SKILL.md</h2>
-        <textarea id="skillText" placeholder="# Skill: My Skill&#10;Does something useful..."></textarea>
-        <div class="row">
-          <label><input type="checkbox" id="deepMode"> Deep semantic analysis</label>
-        </div>
-        <button onclick="scanSkill()">Scan Skill</button>
-        <pre id="result">Result will appear here...</pre>
+  <h2>Scan a SKILL.md</h2>
+  <textarea id="skillText" placeholder="# Skill: My Skill&#10;Does something useful..."></textarea>
+  <div style="margin-top:8px">
+    <label><input type="checkbox" id="deepMode"> Deep semantic analysis (requires LLM API key)</label>
+  </div>
+  <button onclick="scanSkill()">Scan Skill</button>
+  <p id="verdict"></p>
+  <pre id="result">Result will appear here...</pre>
 
-        <h2>Links</h2>
-        <ul>
-          <li><a href="/docs">API Documentation</a></li>
-          <li><a href="/hello">Health Check</a></li>
-          <li><a href="/check/good-skill">Check example skill</a></li>
-          <li><a href="/badge/good-skill">Example SVG Badge</a></li>
-        </ul>
+  <h2>Links</h2>
+  <ul>
+    <li><a href="/docs">API Documentation</a></li>
+    <li><a href="/health">Health Check</a></li>
+    <li><a href="/check/good-skill">Check example skill (legacy)</a></li>
+    <li><a href="/badge/good-skill">Example SVG Badge</a></li>
+  </ul>
 
-        <script>
-          async function scanSkill() {
-            const content = document.getElementById("skillText").value;
-            const deep = document.getElementById("deepMode").checked;
-            const res = await fetch("/scan", {
-              method: "POST",
-              headers: {"Content-Type": "application/json"},
-              body: JSON.stringify({name: "web-skill", content: content, deep: deep})
-            });
-            const data = await res.json();
-            document.getElementById("result").textContent = JSON.stringify(data, null, 2);
-          }
-        </script>
-      </body>
-    </html>
-    """
+  <script>
+    async function scanSkill() {
+      const content = document.getElementById("skillText").value;
+      const deep = document.getElementById("deepMode").checked;
+      const res = await fetch("/scan", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({name: "web-skill", content: content, deep: deep})
+      });
+      const data = await res.json();
+      const badge = data.badge || "unknown";
+      const overall = data.overall ?? "?";
+      document.getElementById("verdict").textContent =
+        "Verdict: " + badge.toUpperCase() + " (score " + overall + ")";
+      document.getElementById("result").textContent = JSON.stringify(data, null, 2);
+    }
+  </script>
+</body>
+</html>"""
 
 
 @app.get("/hello")
@@ -73,14 +75,9 @@ def say_hello():
     return {"message": "SkillGuard is up! Skill registry is running."}
 
 
-@app.post("/scan")
-def scan_skill(request: ScanRequest):
-    return scan_text(request.name, request.content, deep=request.deep)
-
-
 @app.get("/check/{skill_name}")
-def check_skill_route(skill_name: str, deep: bool = False):
-    return check_skill(skill_name, deep=deep)
+def check_skill_route(skill_name: str):
+    return check_skill(skill_name)
 
 
 @app.get("/badge/{skill_name}")
