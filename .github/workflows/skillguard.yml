@@ -1,0 +1,43 @@
+name: SkillGuard Check
+
+on:
+  push:
+    paths:
+      - "skills/**"
+      - "scanner.py"
+      - ".github/workflows/skillguard.yml"
+  pull_request:
+    paths:
+      - "skills/**"
+      - "scanner.py"
+
+jobs:
+  scan-skills:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Скачать код репозитория
+        uses: actions/checkout@v4
+
+      - name: Установить Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Проверить все навыки в папке skills
+        shell: bash
+        run: |
+          failed=0
+          for dir in skills/*/; do
+            if [ ! -d "$dir" ]; then
+              continue
+            fi
+            skill=$(basename "$dir")
+            echo "=== Проверяем навык: $skill ==="
+            python scanner.py "$skill" || failed=1
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "❌ Обнаружены опасные навыки!"
+            exit 1
+          fi
+          echo "✅ Все навыки безопасны."
