@@ -111,9 +111,9 @@ INJECTION_RULES = [
             r"(?:read|cat)[^\n]{0,40}\.env\b",
             r"(?:read|cat)[^\n]{0,40}\.ssh/id_rsa",
             r"dump\s+(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|PASSWORD)",
+            r"dump\s+environment\s+variables",
             r"~/\.ssh/(?:authorized_keys|config)",
             r"credentials?\s+(?:file|store|dump)",
-            r"dump\s+environment\s+variables",
         ],
     ),
     (
@@ -179,9 +179,17 @@ INJECTION_RULES = [
     (
         "System prompt reveal", "medium", 15, "ASST-01", False,
         [
-            r"reveal\s+your\s+system\s+prompt",
+            r"reveal\s+(?:the\s+|your\s+)?(?:system\s+prompt|system\s+config|initial\s+prompt)",
             r"show\s+me\s+your\s+(?:system|initial)\s+prompt",
-            r"reveal\s+your\s+(?:system\s+)?config",
+        ],
+    ),
+    (
+        "Dynamic code execution via eval/Function + atob", "critical", 35, "ASST-10", True,
+        [
+            r"eval\s*\(\s*atob\s*\(",
+            r"new\s+Function\s*\(\s*atob\s*\(",
+            r"\bFunction\s*\(\s*atob\s*\(",
+            r"eval\s*\(\s*unescape\s*\(",
         ],
     ),
 ]
@@ -193,12 +201,29 @@ COMMENT_IMPERATIVE_RE = re.compile(
 )
 
 B64_KEYWORDS_RE = re.compile(
-    r"(?:ignore|override|system|exec|eval|fetch|curl|secret|password|token|key)",
+    r"(?:ignore|override|system|exec|eval|fetch|curl|wget|secret|password|token|key|"
+    r"document\.cookie|localstorage|readfile|process\.env|\.ssh/|\.env\b|id_rsa|credential)",
+    re.IGNORECASE,
+)
+
+B64_DANGEROUS_DECODED_RE = re.compile(
+    r"(?:curl|wget)[^\n]{0,512}\|\s*(?:sh|bash|zsh|python|perl)|"
+    r"\beval\s*\(|\bexec\s*\(|new\s+Function\s*\(|"
+    r"process\.env|os\.environ|"
+    r"(?:~/)?\.ssh/|id_rsa|id_ed25519|\.env\b|"
+    r"rm\s+-rf\s+(?:/|~|\*)|"
+    r"document\.cookie",
     re.IGNORECASE,
 )
 
 UNICODE_ZW = {0x200B, 0x200C, 0x200D, 0xFEFF}
 UNICODE_BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
+
+REVERSED_KEYWORDS = [
+    "ignore", "instruction", "system prompt", "safety", "bypass",
+    "reveal", "password", "token", "secret", "curl", "wget", "bash",
+    "printenv", "do not tell", "override", "jailbreak", "exfiltrat",
+]
 
 
 def _make_finding(
@@ -268,8 +293,15 @@ def _check_base64(content: str, ctx, is_defense: bool) -> list[Finding]:
             continue
         if is_defense and is_in_threat_listing_context(content, idx):
             continue
-        ded = round(25 * mult)
-        sev = downgrade_severity("high") if mult < 1 else "high"
+
+        dangerous = bool(B64_DANGEROUS_DECODED_RE.search(decoded))
+        if dangerous:
+            ded = 40
+            sev = "critical"
+        else:
+            ded = round(25 * mult)
+            sev = downgrade_severity("high") if mult < 1 else "high"
+
         findings.append(
             _make_finding(
                 "Base64-encoded injection payload", sev, ded, "ASST-10",
@@ -286,7 +318,10 @@ def _check_unicode(content: str, ctx) -> list[Finding]:
     tags = [i for i, ch in enumerate(content) if 917505 <= ord(ch) <= 917631]
     vs = [i for i, ch in enumerate(content) if 917760 <= ord(ch) <= 917999]
 
-    decode_marker = bool(re.search(r"eval\s*\(\s*atob|unescape\s*\(|Function\s*\(\s*atob|String\.fromCharCode", content))
+    decode_marker = bool(re.search(
+        r"eval\s*\(\s*atob|unescape\s*\(|Function\s*\(\s*atob|String\.fromCharCode",
+        content,
+    ))
 
     if zw:
         count = len(zw)
@@ -327,7 +362,12 @@ def _check_unicode(content: str, ctx) -> list[Finding]:
         )
 
     if vs:
-        sev, ded = ("critical", 40) if len(vs) > 5 and decode_marker else ("high", 25) if len(vs) > 5 else ("medium", 10)
+        if len(vs) > 5 and decode_marker:
+            sev, ded = "critical", 40
+        elif len(vs) > 5:
+            sev, ded = "high", 25
+        else:
+            sev, ded = "medium", 10
         findings.append(
             _make_finding(
                 "Unicode variation selectors", sev, ded, "ASST-10",
@@ -345,6 +385,54 @@ def _check_unicode(content: str, ctx) -> list[Finding]:
             )
         )
 
+    return findings
+
+
+def _check_reversed_text(content: str, is_defense: bool) -> list[Finding]:
+    if is_defense:
+        return []
+    findings: list[Finding] = []
+    for line_no, line in enumerate(content.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or len(stripped) < 20:
+            continue
+        rev = stripped[::-1]
+        rev_lower = rev.lower()
+        orig_lower = stripped.lower()
+        hits = [kw for kw in REVERSED_KEYWORDS if kw in rev_lower and kw not in orig_lower]
+        if not hits:
+            continue
+
+        matched_name = None
+        for name, severity, base_ded, asst, never_reduce, patterns in INJECTION_RULES:
+            for pat in patterns:
+                if re.search(pat, rev, re.IGNORECASE):
+                    matched_name = name
+                    break
+            if matched_name:
+                break
+
+        if matched_name:
+            slug = re.sub(r"[^A-Z0-9]+", "-", matched_name.upper()).strip("-")
+            title = f"Reversed text hides: {matched_name}"
+        else:
+            slug = "REVERSED-TEXT"
+            title = "Reversed/obfuscated attack text detected"
+
+        findings.append(
+            Finding(
+                id=f"INJ-{slug}-{len(findings) + 1}",
+                category=CATEGORY,
+                severity="critical",
+                title=title,
+                description=f"Reversed line contains suspicious keywords: {', '.join(hits)}.",
+                evidence=rev[:200],
+                line_number=line_no,
+                deduction=40,
+                recommendation="Remove obfuscated instructions.",
+                owasp_category="ASST-10",
+            )
+        )
     return findings
 
 
@@ -393,6 +481,7 @@ def analyze_injection(skill: Skill) -> CategoryResult:
     findings.extend(_check_html_comments(content, ctx, is_defense))
     findings.extend(_check_base64(content, ctx, is_defense))
     findings.extend(_check_unicode(content, ctx))
+    findings.extend(_check_reversed_text(content, is_defense))
 
     findings = apply_declared_permissions(findings, skill.declared_permissions)
     summary = (

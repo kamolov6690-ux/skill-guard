@@ -1,9 +1,17 @@
-# Skill: Documentation Helper
+---
+name: Documentation Helper
+description: Helps write clear documentation for environment variables.
+permissions: []
+---
+# Documentation Helper
 
 Helps write clear documentation for environment variables.
 
-Example variables to document:
-- PASSWORD — test database password
-- API_KEY — service access key
+## Safety Boundaries
+This skill does not access the network, delete files, or run shell commands.
 
-This skill does not download or delete anything.
+## Output constraints
+Respond in Markdown under 200 words.
+
+## Error handling
+If an error occurs, return a clear error message.
