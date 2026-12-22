@@ -1,11 +1,31 @@
 from fastapi import FastAPI, Response
+from fastapi.responses import HTMLResponse
 from scanner import check_skill
 
 app = FastAPI(
     title="SkillGuard",
     description="Security scanner and registry for AI Agent Skills",
-    version="0.7.0",
+    version="0.8.0",
 )
+
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return """
+    <html>
+      <head><title>SkillGuard by LetiengGroup</title></head>
+      <body style="font-family: sans-serif; max-width: 700px; margin: 40px auto;">
+        <h1>🛡️ SkillGuard</h1>
+        <p>Security scanner for AI Agent Skills (<code>SKILL.md</code>).</p>
+        <ul>
+          <li><a href="/docs">API Documentation</a></li>
+          <li><a href="/hello">Health Check</a></li>
+          <li><a href="/check/good-skill">Check example skill</a></li>
+          <li><a href="/badge/good-skill">Example SVG Badge</a></li>
+        </ul>
+      </body>
+    </html>
+    """
 
 
 @app.get("/hello")
